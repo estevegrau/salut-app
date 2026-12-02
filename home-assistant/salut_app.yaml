@@ -1,0 +1,264 @@
+# =====================================================================
+#  Salut app · avisos de medicació amb l'app tancada (package de Home Assistant)
+#  Fitxer: /config/packages/salut_app.yaml
+#
+#  Com funciona:
+#   - Cada hora (i en arrencar) HA baixa /ajustos.json de Dropbox i desa la pauta
+#     compacta a input_text.salut_pauta  ("interval|max|marge|HH:MM=id=Nom;...").
+#   - Cada minut mira si toca alguna presa. Si toca, llança script.salut_recordatori:
+#     envia una notificació accionable (Sí / No) al mòbil i la repeteix cada
+#     "interval" minuts fins a "max" recordatoris. Abans de cada recordatori
+#     comprova a Dropbox (/preses/AAAA-MM-DD) si ja s'ha respost (des de HA o la web).
+#   - Si es prem Sí/No, HA escriu el fitxer de la presa a Dropbox.
+#   - Si s'esgoten els recordatoris, escriu la presa com a "oblidada".
+#
+#  Requereix a secrets.yaml:
+#   salut_dropbox_token_payload: "grant_type=refresh_token&refresh_token=<TOKEN>&client_id=<APP_KEY>"
+#  (la web ho mostra a Ajustos > Home Assistant)
+# =====================================================================
+
+input_text:
+  salut_pauta:
+    name: "Salut · pauta de medicació"
+    max: 255
+    icon: mdi:pill
+
+rest_command:
+  salut_dropbox_token:
+    url: "https://api.dropboxapi.com/oauth2/token"
+    method: POST
+    content_type: "application/x-www-form-urlencoded"
+    payload: !secret salut_dropbox_token_payload
+    timeout: 20
+
+  salut_dropbox_baixa_ajustos:
+    url: "https://content.dropboxapi.com/2/files/download"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ token }}"
+      Dropbox-API-Arg: '{"path": "/ajustos.json"}'
+    timeout: 20
+
+  salut_dropbox_llista:
+    url: "https://api.dropboxapi.com/2/files/list_folder"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ token }}"
+    content_type: "application/json"
+    payload: '{"path": "{{ carpeta }}", "limit": 2000}'
+    timeout: 20
+
+  salut_dropbox_puja:
+    url: "https://content.dropboxapi.com/2/files/upload"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ token }}"
+      Dropbox-API-Arg: '{"path": "{{ ruta }}", "mode": "add", "autorename": true, "mute": true}'
+    content_type: "application/octet-stream"
+    payload: "{{ contingut }}"
+    timeout: 20
+
+script:
+  salut_token:
+    alias: "Salut · token de Dropbox"
+    mode: parallel
+    sequence:
+      - action: rest_command.salut_dropbox_token
+        response_variable: r
+      - variables:
+          resposta:
+            token: "{{ r.content.access_token if r.status == 200 else '' }}"
+      - stop: "token"
+        response_variable: resposta
+
+  salut_actualitza_pauta:
+    alias: "Salut · actualitza la pauta des de Dropbox"
+    mode: queued
+    sequence:
+      - action: script.salut_token
+        response_variable: t
+      - condition: template
+        value_template: "{{ t.token != '' }}"
+      - action: rest_command.salut_dropbox_baixa_ajustos
+        data:
+          token: "{{ t.token }}"
+        response_variable: a
+      - condition: template
+        value_template: "{{ a.status == 200 }}"
+      - variables:
+          ajustos: "{{ a.content if a.content is mapping else (a.content | from_json) }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.salut_pauta
+        data:
+          value: "{{ (ajustos.ha_pauta if ajustos.home_assistant else '')[:255] }}"
+
+  salut_registra:
+    alias: "Salut · registra una presa a Dropbox"
+    mode: parallel
+    fields:
+      clau:
+        description: "AAAA-MM-DD_HHMM_medId"
+      estat:
+        description: "presa | no_presa | oblidada"
+    sequence:
+      - action: script.salut_token
+        response_variable: t
+      - variables:
+          dia: "{{ clau[:10] }}"
+          hhmm: "{{ now().strftime('%H%M') }}"
+          contingut: >-
+            {{ {'clau': clau, 'medicament': clau.split('_')[2], 'prevista': clau[:10] ~ 'T' ~ clau[11:13] ~ ':' ~ clau[13:15],
+                'estat': estat, 'resposta': now().strftime('%Y-%m-%dT%H:%M'), 'origen': 'ha'} | to_json }}
+      - action: rest_command.salut_dropbox_puja
+        data:
+          token: "{{ t.token }}"
+          ruta: "/preses/{{ dia }}/{{ clau }}__{{ estat }}__{{ hhmm }}__ha.json"
+          contingut: "{{ contingut }}"
+      - action: notify.mobile_app_cph2659
+        data:
+          message: clear_notification
+          data:
+            tag: "{{ clau }}"
+
+  salut_recordatori:
+    alias: "Salut · avís i recordatoris d'una presa"
+    mode: parallel
+    max: 20
+    fields:
+      clau: {}
+      hora: {}
+      nom: {}
+      interval: {}
+      maxim: {}
+    sequence:
+      - repeat:
+          count: "{{ (maxim | int(3)) + 1 }}"
+          sequence:
+            - action: script.salut_token
+              response_variable: t
+            - action: rest_command.salut_dropbox_llista
+              data:
+                token: "{{ t.token }}"
+                carpeta: "/preses/{{ clau[:10] }}"
+              response_variable: l
+            - variables:
+                resposta_feta: >-
+                  {{ l.status == 200 and (l.content.entries | default([])
+                     | selectattr('name', 'search', '^' ~ clau ~ '__') | list | count) > 0 }}
+            - if:
+                - condition: template
+                  value_template: "{{ resposta_feta }}"
+              then:
+                - action: notify.mobile_app_cph2659
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ clau }}"
+                - stop: "Ja s'ha respost"
+            - action: notify.mobile_app_cph2659
+              data:
+                title: "💊 {{ nom }}"
+                message: >-
+                  {% if repeat.index == 1 %}Toca a les {{ hora }}. Te l'has pres?
+                  {% else %}Recordatori {{ repeat.index - 1 }}/{{ maxim }}: encara no consta la presa de les {{ hora }}.{% endif %}
+                data:
+                  tag: "{{ clau }}"
+                  channel: "Medicació"
+                  importance: high
+                  priority: high
+                  ttl: 0
+                  sticky: "true"
+                  actions:
+                    - action: "SALUT_SI__{{ clau }}"
+                      title: "Sí, presa"
+                    - action: "SALUT_NO__{{ clau }}"
+                      title: "No"
+            - delay:
+                minutes: "{{ interval | int(10) }}"
+      # S'han esgotat els recordatoris: última comprovació i, si no hi ha resposta, "oblidada"
+      - action: script.salut_token
+        response_variable: t
+      - action: rest_command.salut_dropbox_llista
+        data:
+          token: "{{ t.token }}"
+          carpeta: "/preses/{{ clau[:10] }}"
+        response_variable: l
+      - condition: template
+        value_template: >-
+          {{ not (l.status == 200 and (l.content.entries | default([])
+             | selectattr('name', 'search', '^' ~ clau ~ '__') | list | count) > 0) }}
+      - action: script.salut_registra
+        data:
+          clau: "{{ clau }}"
+          estat: oblidada
+      - action: notify.mobile_app_cph2659
+        data:
+          title: "💊 {{ nom }}"
+          message: "La presa de les {{ hora }} ha quedat marcada com a oblidada."
+
+automation:
+  - id: salut_app_refresca_pauta
+    alias: "Salut · refresca la pauta de medicació"
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        hours: "/1"
+        minutes: 2
+    actions:
+      - action: script.salut_actualitza_pauta
+
+  - id: salut_app_avis_medicacio
+    alias: "Salut · avís de medicació"
+    mode: queued
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    variables:
+      parts: "{{ states('input_text.salut_pauta').split('|') }}"
+      ara: "{{ now().strftime('%H:%M') }}"
+      toca: >-
+        {% set ns = namespace(l=[]) %}
+        {% if parts | count >= 4 and parts[3] %}
+          {% for p in parts[3].split(';') %}
+            {% set c = p.split('=') %}
+            {% if c | count >= 3 and c[0] == ara %}
+              {% set ns.l = ns.l + [{'hora': c[0], 'id': c[1], 'nom': c[2]}] %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ ns.l }}
+    conditions:
+      - condition: template
+        value_template: "{{ toca | count > 0 }}"
+    actions:
+      - repeat:
+          for_each: "{{ toca }}"
+          sequence:
+            - action: script.turn_on
+              target:
+                entity_id: script.salut_recordatori
+              data:
+                variables:
+                  clau: "{{ now().strftime('%Y-%m-%d') }}_{{ repeat.item.hora | replace(':', '') }}_{{ repeat.item.id }}"
+                  hora: "{{ repeat.item.hora }}"
+                  nom: "{{ repeat.item.nom }}"
+                  interval: "{{ parts[0] }}"
+                  maxim: "{{ parts[1] }}"
+
+  - id: salut_app_resposta_notificacio
+    alias: "Salut · resposta Sí/No de la notificació"
+    mode: parallel
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.event.data.action is string and trigger.event.data.action.startswith('SALUT_') }}"
+    actions:
+      - action: script.salut_registra
+        data:
+          clau: "{{ trigger.event.data.action.split('__', 1)[1] }}"
+          estat: "{{ 'presa' if trigger.event.data.action.startswith('SALUT_SI__') else 'no_presa' }}"
