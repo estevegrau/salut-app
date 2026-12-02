@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>Salut · Pressió i medicació</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Salut</h1>
+    <span id="sync-estat" class="sync" title="Estat de la sincronització">·</span>
+    <button id="btn-sync" class="icon-btn" title="Sincronitza amb Dropbox" aria-label="Sincronitza">⟳</button>
+  </header>
+
+  <div id="alertes" class="alertes" aria-live="polite"></div>
+
+  <main>
+    <!-- AVUI -->
+    <section id="v-avui" class="vista activa">
+      <div class="card">
+        <h2>Última mesura</h2>
+        <div id="ultima" class="ultima">Encara no hi ha mesures.</div>
+      </div>
+      <div class="card">
+        <h2>Medicació d'avui</h2>
+        <ul id="preses-avui" class="llista"></ul>
+      </div>
+      <div class="card" id="card-pendents" hidden>
+        <h2>Lectures pendents de confirmar</h2>
+        <ul id="pendents" class="llista"></ul>
+      </div>
+      <div class="card">
+        <h2>Afegir</h2>
+        <div class="botons">
+          <button id="btn-nova" class="primari">+ Mesura a mà</button>
+          <label class="boto secundari">📷 Foto del tensiòmetre
+            <input id="inp-foto" type="file" accept="image/*" capture="environment" hidden>
+          </label>
+        </div>
+        <p class="nota">Les fotos es desen a la carpeta <code>fotos</code> de Dropbox. Després, la skill de Claude les llegeix i afegeix les mesures.</p>
+      </div>
+    </section>
+
+    <!-- GRÀFIQUES -->
+    <section id="v-grafiques" class="vista">
+      <div class="card">
+        <div class="fila">
+          <h2>Evolució</h2>
+          <select id="sel-periode">
+            <option value="7">7 dies</option>
+            <option value="30" selected>30 dies</option>
+            <option value="90">3 mesos</option>
+            <option value="365">1 any</option>
+            <option value="0">Tot</option>
+          </select>
+        </div>
+        <div id="grafica" class="grafica"></div>
+        <div id="resum" class="resum"></div>
+      </div>
+      <div class="card">
+        <h2>Compliment de la medicació</h2>
+        <div id="compliment"></div>
+      </div>
+    </section>
+
+    <!-- HISTORIAL -->
+    <section id="v-historial" class="vista">
+      <div class="card">
+        <div class="fila">
+          <h2>Historial de mesures</h2>
+          <div class="botons">
+            <button id="btn-informe" class="secundari">Informe per al metge</button>
+            <button id="btn-csv" class="secundari">CSV</button>
+          </div>
+        </div>
+        <div class="taula-wrap"><table id="taula-mesures" class="taula"></table></div>
+      </div>
+      <div class="card">
+        <h2>Historial de medicació</h2>
+        <div class="taula-wrap"><table id="taula-preses" class="taula"></table></div>
+      </div>
+    </section>
+
+    <!-- AJUSTOS -->
+    <section id="v-ajustos" class="vista">
+      <div class="card">
+        <h2>Dropbox</h2>
+        <p id="dbx-estat" class="nota"></p>
+        <label>App key de Dropbox <input id="a-appkey" type="text" autocomplete="off" spellcheck="false"></label>
+        <div class="botons">
+          <button id="btn-login" class="primari">Connecta amb Dropbox</button>
+          <button id="btn-logout" class="secundari">Desconnecta</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Medicaments</h2>
+        <div id="a-meds"></div>
+        <button id="btn-add-med" class="secundari">+ Afegir medicament</button>
+      </div>
+
+      <div class="card">
+        <h2>Avisos</h2>
+        <label>Marge per considerar-la presa a temps (minuts) <input id="a-marge" type="number" min="0" max="240"></label>
+        <label>Interval entre recordatoris (minuts) <input id="a-interval" type="number" min="1" max="120"></label>
+        <label>Nombre màxim de recordatoris abans de marcar-la «oblidada» <input id="a-maxrec" type="number" min="0" max="20"></label>
+        <label class="check"><input id="a-notif-web" type="checkbox"> Avisos també des de la web (només amb la web oberta)</label>
+        <label class="check"><input id="a-ha" type="checkbox"> Avisos amb l'app tancada via Home Assistant</label>
+      </div>
+
+      <div class="card">
+        <h2>Llindars d'alerta</h2>
+        <div class="graella">
+          <label>Sistòlica alta <input id="a-sis-alta" type="number"></label>
+          <label>Diastòlica alta <input id="a-dia-alta" type="number"></label>
+          <label>Sistòlica molt alta <input id="a-sis-molt" type="number"></label>
+          <label>Diastòlica molt alta <input id="a-dia-molt" type="number"></label>
+          <label>Sistòlica baixa <input id="a-sis-baixa" type="number"></label>
+          <label>Diastòlica baixa <input id="a-dia-baixa" type="number"></label>
+          <label>Pols alt <input id="a-pols-alt" type="number"></label>
+          <label>Pols baix <input id="a-pols-baix" type="number"></label>
+          <label>Màxim de mesures en un dia <input id="a-max-dia" type="number"></label>
+          <label>Màxim de mesures en 1 hora <input id="a-max-hora" type="number"></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Home Assistant</h2>
+        <p class="nota">Home Assistant llegeix la pauta d'aquest fitxer d'ajustos i escriu les respostes (Sí/No) a la carpeta <code>preses</code> de Dropbox. Per configurar-lo necessita el token de Dropbox següent (guarda'l a <code>secrets.yaml</code>, no el comparteixis).</p>
+        <button id="btn-token-ha" class="secundari">Mostra el token per a Home Assistant</button>
+        <pre id="token-ha" class="token" hidden></pre>
+      </div>
+
+      <div class="botons">
+        <button id="btn-desa-ajustos" class="primari">Desa els ajustos</button>
+      </div>
+      <p class="nota peu">Salut app · dades només al teu Dropbox · <span id="versio"></span></p>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-vista="v-avui" class="activa">Avui</button>
+    <button data-vista="v-grafiques">Gràfiques</button>
+    <button data-vista="v-historial">Historial</button>
+    <button data-vista="v-ajustos">Ajustos</button>
+  </nav>
+
+  <!-- Diàleg mesura -->
+  <dialog id="dlg-mesura">
+    <form method="dialog" id="frm-mesura">
+      <h2 id="dlg-mesura-titol">Mesura</h2>
+      <img id="dlg-foto" class="foto" alt="Foto del tensiòmetre" hidden>
+      <label>Data i hora <input id="m-data" type="datetime-local" required></label>
+      <div class="graella3">
+        <label>SYS <input id="m-sis" type="number" min="50" max="260" required></label>
+        <label>DIA <input id="m-dia" type="number" min="30" max="160" required></label>
+        <label>Pols <input id="m-pols" type="number" min="30" max="200"></label>
+      </div>
+      <label>Comentari <input id="m-com" type="text"></label>
+      <div class="botons">
+        <button value="cancel" class="secundari" formnovalidate>Cancel·la</button>
+        <button id="m-esborra" value="esborra" class="perill" formnovalidate hidden>Esborra</button>
+        <button value="ok" class="primari">Desa i confirma</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
