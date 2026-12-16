@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>Pressió arterial</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Pressió arterial</h1>
+    <button id="bAjustos" class="icon-btn" aria-label="Ajustos" title="Ajustos">⚙︎</button>
+  </header>
+
+  <main>
+    <section class="card" id="cardClau" hidden>
+      <h2>Primer pas: la clau de Claude</h2>
+      <p class="suau">L'app fa llegir cada foto a Claude. Enganxa aquí la teva clau de l'API d'Anthropic (comença per <code>sk-ant-</code>). Només es desa en aquest mòbil.</p>
+      <input id="clauInicial" type="password" autocomplete="off" placeholder="sk-ant-…">
+      <div class="botons"><button id="bDesaClauInicial" class="primari">Desa la clau</button></div>
+    </section>
+
+    <section class="card">
+      <button id="bFotos" class="primari gran">📷 Tria fotos del mòbil</button>
+      <input id="fitxers" type="file" accept="image/*" multiple hidden>
+      <p class="suau petit">Pots triar moltes fotos alhora. L'app només apunta les que són del tensiòmetre i salta les que ja ha llegit abans.</p>
+      <div id="progres" hidden>
+        <div class="barra"><div id="barraOmple"></div></div>
+        <p id="progresText" class="petit"></p>
+      </div>
+      <p id="resum" class="petit"></p>
+    </section>
+
+    <section class="card">
+      <div class="fila">
+        <h2>Registre</h2>
+        <button id="bCsv" class="secundari">⬇︎ CSV</button>
+      </div>
+      <div class="taula-wrap">
+        <table id="taula">
+          <thead><tr><th>Data</th><th>Hora</th><th>Alta</th><th>Baixa</th><th>Pols</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="buit" class="suau">Encara no hi ha cap mesura.</p>
+      <p class="suau petit">Les files en groc s'han de revisar: toca-les per corregir-les veient la foto.</p>
+    </section>
+  </main>
+
+  <dialog id="dlgEdita">
+    <form method="dialog">
+      <h2>Mesura</h2>
+      <img id="edFoto" alt="Foto del tensiòmetre">
+      <p id="edComentari" class="suau petit"></p>
+      <label>Data i hora <input id="edData" type="datetime-local" required></label>
+      <div class="tres">
+        <label>Alta <input id="edSis" type="number" inputmode="numeric"></label>
+        <label>Baixa <input id="edDia" type="number" inputmode="numeric"></label>
+        <label>Pols <input id="edPols" type="number" inputmode="numeric"></label>
+      </div>
+      <div class="botons">
+        <button value="desa" class="primari">Desa</button>
+        <button value="esborra" class="perill">Esborra</button>
+        <button value="cancel" formnovalidate>Tanca</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlgAjustos">
+    <form method="dialog">
+      <h2>Ajustos</h2>
+      <label>Clau de l'API d'Anthropic <input id="ajClau" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="suau petit">La clau es crea a console.anthropic.com → API keys. Cada foto costa menys d'un cèntim.</p>
+      <label>Importa un CSV exportat abans <input id="ajImporta" type="file" accept=".csv,text/csv"></label>
+      <div class="botons">
+        <button value="desa" class="primari">Desa</button>
+        <button value="cancel" formnovalidate>Tanca</button>
+      </div>
+      <hr>
+      <button id="bEsborraTot" type="button" class="perill petit">Esborra tot el registre</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
